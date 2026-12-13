@@ -1,0 +1,463 @@
+<!doctype html>
+<html lang="en">
+
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <style>
+    body {
+      margin: 0
+    }
+
+    [hidden] {
+      display: none !important
+    }
+  </style>
+</head>
+
+<body>
+  <title>Dino's Christmas Run</title>
+  <link href="https://fonts.googleapis.com/css2?family=Pixelify+Sans:wght@400;500;700&display=swap" rel="stylesheet">
+  <style>
+    /* one full-screen winter night: HUD on top, message cards centred over the scene */
+    :root {
+      --night: #101c3d;
+      --snow: #f3f7ff;
+      --ink: #22305a;
+      --berry: #c8324a;
+      --pine: #1f7a5a;
+      --gold: #ffcc66;
+      --display: "Pixelify Sans", ui-monospace, "Courier New", monospace;
+      --body: var(--display);
+      color-scheme: dark
+    }
+
+    html,
+    body {
+      height: 100%
+    }
+
+    body {
+      margin: 0;
+      background: var(--night);
+      color: var(--snow);
+      font-family: var(--body);
+      overflow: hidden
+    }
+
+    #stage {
+      position: relative;
+      height: 100%;
+      touch-action: none;
+      user-select: none;
+      -webkit-user-select: none
+    }
+
+    canvas {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      display: block;
+      image-rendering: pixelated
+    }
+
+    #hud {
+      position: absolute;
+      top: 12px;
+      left: 16px;
+      right: 16px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-weight: 800;
+      font-size: 18px
+    }
+
+    #hud button {
+      font: inherit;
+      font-size: 14px;
+      background: #ffffff1f;
+      color: var(--snow);
+      border: 3px solid #ffffff88;
+      border-radius: 0;
+      padding: 6px 14px;
+      cursor: pointer
+    }
+
+    #wish {
+      position: absolute;
+      top: 60px;
+      left: 50%;
+      transform: translateX(-50%);
+      width: min(440px, calc(100% - 32px));
+      box-sizing: border-box;
+      background: var(--snow);
+      color: var(--ink);
+      border: 3px solid var(--ink);
+      padding: 12px 18px;
+      text-align: center;
+      font-weight: 700;
+      line-height: 1.4;
+      box-shadow: 6px 6px 0 #0006
+    }
+
+    .screen {
+      position: absolute;
+      inset: 0;
+      display: flex;
+      padding: 16px;
+      overflow: auto;
+      background: #0a123066;
+      touch-action: pan-y
+    }
+
+    .card {
+      margin: auto;
+      width: min(440px, 100%);
+      box-sizing: border-box;
+      background: var(--snow);
+      color: var(--ink);
+      padding: 22px 24px;
+      text-align: center;
+      border: 6px solid var(--berry);
+      outline: 4px solid var(--ink);
+      box-shadow: 10px 10px 0 4px #0007
+    }
+
+    h1 {
+      font-family: var(--display);
+      color: var(--berry);
+      font-size: clamp(30px, 8vw, 42px);
+      line-height: 1.1;
+      margin: 0 0 10px;
+      text-wrap: balance
+    }
+
+    .card p {
+      font-size: 16px;
+      line-height: 1.55;
+      margin: 0 0 14px;
+      white-space: pre-line
+    }
+
+    .card button {
+      font: 700 18px var(--body);
+      background: var(--pine);
+      color: var(--snow);
+      border: 0;
+      box-shadow: 4px 4px 0 var(--ink);
+      padding: 12px 30px;
+      cursor: pointer
+    }
+
+    button:focus-visible {
+      outline: 3px solid var(--gold);
+      outline-offset: 2px
+    }
+
+    small {
+      display: block;
+      margin-top: 10px;
+      font-size: 13px;
+      opacity: .75
+    }
+  </style>
+
+  <div id="stage">
+    <canvas id="c" aria-label="Snowy game scene"></canvas>
+    <div id="hud"><span id="stats"></span><button id="sound" type="button">Music: on</button></div>
+    <div id="wish" role="status" hidden></div>
+    <div class="screen" id="screen">
+      <div class="card">
+        <h1 id="title"></h1>
+        <p id="text"></p>
+        <button id="go" type="button">Start running</button>
+        <small id="help">Tap, click or press Space to jump</small>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    /* ========= MAKE IT PERSONAL: edit these lines ========= */
+    let TO = "Bakki";  // your colleague's name
+    let FROM = "";    // your name
+    const WISHES = [
+      "May your coffee stay hot and your inbox stay quiet.",
+      "Thank you for every time you helped without being asked.",
+      "May your holidays be full of long mornings and no alarms.",
+      "You make the workdays lighter. Truly.",
+      "May the new year bring you good news, often.",
+      "Wishing you warm lights, warm food and warm people.",
+      "May every bug you meet next year be a tiny one.",
+      "Someone is very glad to work with you. (It's me.)"
+    ];
+    const FINAL = "Thank you for being such a lovely colleague.\nMay your Christmas be cosy, your home be full of laughter, and the new year be kind to you and everyone you love.";
+    /* ====================================================== */
+
+    // When you host the file yourself, names can also come from the link: ?to=Olena&from=Max
+    const q = new URLSearchParams(location.search);
+    TO = q.get("to") || TO; FROM = q.get("from") || FROM;
+
+    const $ = id => document.getElementById(id);
+    const cv = $("c");
+    let g = cv.getContext("2d");
+    const calm = matchMedia("(prefers-reduced-motion: reduce)").matches;
+    let W = 480, H = 400, scale = 1, ground = 340;
+    function resize() {
+      const r = cv.getBoundingClientRect();
+      scale = Math.min(r.height / 400, r.width / 480) || 1;
+      W = r.width / scale; H = r.height / scale; ground = H - 60;
+      cv.width = Math.ceil(W / 3); cv.height = Math.ceil(H / 3);
+    }
+    addEventListener("resize", resize);
+
+    const rand = (a, b) => a + Math.random() * (b - a);
+    const flakes = Array.from({ length: 110 }, () => ({ x: Math.random(), y: Math.random(), r: rand(.8, 2.8), v: rand(.03, .09) }));
+    const stars = Array.from({ length: 60 }, () => ({ x: Math.random(), y: Math.random() * .6, r: rand(.5, 1.4) }));
+
+    let state = "intro", t = 0, dist = 0, gifts = 0, hearts = 3, hurt = 0, wishT = 0;
+    let y = 0, vy = 0, things = [], nextAt = 500, spawned = 0, sparks = [];
+    const GOAL = WISHES.length;
+
+    /* ---------- sound (Jingle Bells, 1857) ---------- */
+    let ac, muted = false, note = 0, noteAt = 0;
+    const E = 659, G = 784, C = 523, D = 587, F = 698;
+    const tune = [[E, 1], [E, 1], [E, 2], [E, 1], [E, 1], [E, 2], [E, 1], [G, 1], [C, 1.5], [D, .5], [E, 4],
+    [F, 1], [F, 1], [F, 1.5], [F, .5], [F, 1], [E, 1], [E, 1], [E, .5], [E, .5], [E, 1], [D, 1], [D, 1], [E, 1], [D, 2], [G, 2]];
+    function beep(f, at, len, vol, type) {
+      const o = ac.createOscillator(), a = ac.createGain();
+      o.type = type || "triangle"; o.frequency.value = f;
+      a.gain.setValueAtTime(vol, at); a.gain.exponentialRampToValueAtTime(.001, at + len);
+      o.connect(a).connect(ac.destination); o.start(at); o.stop(at + len);
+    }
+    const sfx = (list, vol) => { if (ac && !muted) list.forEach((f, i) => beep(f, ac.currentTime + i * .07, .18, vol || .08)); };
+    function music() {
+      if (!ac || muted || state !== "run") return;
+      if (noteAt < ac.currentTime) noteAt = ac.currentTime + .05;
+      while (noteAt < ac.currentTime + .25) {
+        const [f, b] = tune[note++ % tune.length];
+        beep(f, noteAt, b * .22 + .1, .035); noteAt += b * .22;
+      }
+    }
+
+    /* ---------- game ---------- */
+    function hud() { $("stats").textContent = `🎁 ${gifts} / ${GOAL}    ${"❤️".repeat(hearts)}${"🤍".repeat(3 - hearts)}`; $("stats").style.whiteSpace = "pre"; }
+    function show(title, text, button, help) {
+      $("title").textContent = title; $("text").textContent = text;
+      $("go").textContent = button; $("help").textContent = help || "";
+      $("screen").hidden = false;
+    }
+    function reset() { gifts = 0; hearts = 3; dist = 0; things = []; nextAt = 500; spawned = 0; y = vy = 0; hurt = 0; note = 0; $("wish").hidden = true; }
+    function start() {
+      try { ac = ac || new (window.AudioContext || window.webkitAudioContext)(); ac.resume(); } catch (e) { }
+      if (state === "intro" || state === "won") reset();
+      if (state === "tired") { hearts = 3; things = []; nextAt = dist + 450; y = vy = 0; hurt = 1.5; }
+      state = "run"; $("screen").hidden = true; $("go").blur(); hud();
+    }
+    function jump() { if (state === "run" && y === 0) { vy = 720; sfx([440, 660], .05); } }
+
+    function spawn() {
+      const kind = ["snowman", "tree", "cane"][Math.floor(Math.random() * 3)];
+      const x = W + 40;
+      things.push({ kind, x });
+      if (spawned++ % 2 === 0) things.push({ kind: "gift", x, h: 118 });
+    }
+    function update(dt) {
+      const speed = Math.min(280 + gifts * 16, 400);
+      dist += speed * dt;
+      if (dist >= nextAt) { spawn(); nextAt = dist + rand(390, 560); }
+      if (y > 0 || vy > 0) { vy -= 2000 * dt; y += vy * dt; if (y <= 0) { y = 0; vy = 0; } }
+      hurt = Math.max(0, hurt - dt);
+      for (const o of things) {
+        o.x -= speed * dt;
+        if (o.done) continue;
+        const dx = Math.abs(o.x - 100);
+        if (o.kind === "gift") {
+          if (dx < 36 && Math.abs((y + 32) - o.h) < 48) collect(o);
+        } else if (dx < 28 && y < 40 && !hurt) {
+          o.done = true; hearts--; hurt = 1.5; sfx([220, 165], .1); hud();
+          if (hearts === 0) { state = "tired"; show("Coffee break!", "Oops! Even Santa slips on the ice sometimes.", "Keep going"); }
+        }
+        if (state !== "run") break;
+      }
+      things = things.filter(o => o.x > -80 && !(o.kind === "gift" && o.done));
+      if (wishT > 0 && (wishT -= dt) <= 0) $("wish").hidden = true;
+    }
+    function collect(o) {
+      o.done = true;
+      $("wish").textContent = WISHES[gifts]; $("wish").hidden = false; wishT = 3.2;
+      gifts++; sfx([784, 988, 1319]); hud();
+      for (let i = 0; i < 22; i++) sparks.push({ x: o.x, y: ground - o.h, vx: rand(-160, 160), vy: rand(-220, 80), life: rand(.5, 1), c: ["#ffcc66", "#ff6b81", "#7fe0b4", "#fff"][i % 4] });
+      if (gifts >= GOAL) {
+        state = "won"; $("wish").hidden = true; sfx([523, 659, 784, 1047, 1319], .1);
+        show(TO ? `Merry Christmas, ${TO}!` : "Merry Christmas!", FINAL + (FROM ? `\n\nWith warm wishes,\n${FROM}` : ""), "Play again");
+      }
+    }
+
+    /* ---------- drawing: everything snaps to a grid of PX-sized pixels ---------- */
+    const PX = 3, s2p = v => Math.round(v / PX);
+    const P = c => { g.fillStyle = c; };
+    function box(x, y, w, h, c) { P(c); g.fillRect(s2p(x), s2p(y), Math.max(1, s2p(x + w) - s2p(x)), Math.max(1, s2p(y + h) - s2p(y))); }
+    function oval(x, y, rx, ry, c) {
+      P(c); const cx = x / PX, cy = y / PX, a = Math.max(rx / PX, .6), b = Math.max(ry / PX, .6);
+      for (let j = Math.floor(cy - b); j <= cy + b; j++) {
+        const d = (j + .5 - cy) / b; if (Math.abs(d) > 1) continue;
+        const half = a * Math.sqrt(1 - d * d), l = Math.round(cx - half), r = Math.round(cx + half);
+        if (r > l) g.fillRect(l, j, r - l, 1);
+      }
+    }
+    function poly(pts, c) {
+      P(c); const p = pts.map(([x, y]) => [x / PX, y / PX]), ys = p.map(q => q[1]);
+      for (let j = Math.floor(Math.min(...ys)); j <= Math.max(...ys); j++) {
+        const m = j + .5, xs = [];
+        p.forEach(([x1, y1], i) => { const [x2, y2] = p[(i + 1) % p.length]; if ((y1 <= m) !== (y2 <= m)) xs.push(x1 + (m - y1) / (y2 - y1) * (x2 - x1)); });
+        xs.sort((a, b) => a - b);
+        for (let i = 0; i + 1 < xs.length; i += 2) { const l = Math.round(xs[i]), r = Math.round(xs[i + 1]); g.fillRect(l, j, Math.max(1, r - l), 1); }
+      }
+    }
+    const tri = (a, b, c, d, e, f, col) => poly([[a, b], [c, d], [e, f]], col);
+
+    /* sprites are painted once, then given a one-pixel dark outline */
+    function sprite(w, h, ax, ay, paint) {
+      const c = document.createElement("canvas"); c.width = s2p(w) + 2; c.height = s2p(h) + 2;
+      const main = g; g = c.getContext("2d"); g.translate(1, 1); paint(ax, ay);
+      g.setTransform(1, 0, 0, 1, 0, 0);
+      const d = g.getImageData(0, 0, c.width, c.height), a = d.data.slice(), W4 = c.width * 4;
+      for (let i = 0; i < a.length; i += 4) {
+        if (a[i + 3]) continue;
+        const x = (i / 4) % c.width;
+        if ((x > 0 && a[i - 1]) || (x < c.width - 1 && a[i + 7]) || a[i - W4 + 3] || a[i + W4 + 3]) d.data.set([20, 24, 52, 255], i);
+      }
+      g.putImageData(d, 0, 0); g = main;
+      return { c, ax: s2p(ax) + 1, ay: s2p(ay) + 1 };
+    }
+    const put = (sp, x, y) => g.drawImage(sp.c, s2p(x) - sp.ax, s2p(y) - sp.ay);
+
+    function paintDino(bx, by, run) {
+      const skin = "#5cbf78", dark = "#35915a";
+      tri(bx - 12, by - 36, bx - 48, by - 42, bx - 12, by - 15, skin);
+      box(bx - 12 + run * 3, by - 15, 12, run > 0 ? 12 : 15, dark); box(bx - 12 + run * 3, by - (run > 0 ? 6 : 3), 15, 3, dark);
+      box(bx + 6 - run * 3, by - 15, 12, run < 0 ? 12 : 15, skin); box(bx + 6 - run * 3, by - (run < 0 ? 6 : 3), 15, 3, skin);
+      for (let i = 0; i < 3; i++) tri(bx - 27 + i * 7, by - 33 - i * 5, bx - 21 + i * 7, by - 51 - i * 5, bx - 12 + i * 7, by - 39 - i * 5, "#ffcc66");
+      oval(bx - 1, by - 28, 21, 19, skin);
+      oval(bx + 5, by - 23, 12, 11, "#d5f2c4");
+      oval(bx + 15, by - 51, 18, 17, skin); oval(bx + 27, by - 46, 14, 10, skin);
+      box(bx + 18, by - 60, 6, 9, "#141834"); box(bx + 18, by - 60, 3, 3, "#fff");
+      box(bx + 24, by - 48, 6, 3, "#ff8fa0"); box(bx + 30, by - 42, 9, 3, "#246b40");
+      box(bx + 0, by - 39, 30, 9, "#e0374f"); box(bx - run * 3, by - 33, 9, 18, "#e0374f"); box(bx - run * 3, by - 21, 9, 3, "#fff");
+      box(bx + 9, by - 27, 6, 9, dark);
+      poly([[bx, by - 63], [bx + 6, by - 78], [bx - 6, by - 78], [bx - 18, by - 66], [bx - 9, by - 66], [bx, by - 72], [bx + 3, by - 66], [bx + 30, by - 63]], "#e0374f");
+      poly([[bx + 3, by - 63], [bx + 6, by - 78], [bx + 18, by - 75], [bx + 30, by - 63]], "#e0374f");
+      box(bx - 3, by - 66, 36, 9, "#fff"); box(bx - 21, by - 69, 12, 12, "#fff");
+    }
+    const DINO = [-1, 0, 1].map(run => sprite(102, 87, 57, 84, (x, y) => paintDino(x, y, run)));
+
+    const SPRITES = {
+      snowman: sprite(48, 66, 24, 63, (x, b) => {
+        oval(x, b - 15, 18, 15, "#fff"); oval(x, b - 38, 13, 12, "#fff");
+        box(x - 9, b - 60, 21, 12, "#3b4680"); box(x - 15, b - 51, 33, 3, "#3b4680");
+        box(x - 9, b - 42, 3, 3, "#141834"); box(x + 3, b - 42, 3, 3, "#141834");
+        tri(x, b - 39, x - 18, b - 35, x, b - 33, "#f08a2c");
+        box(x - 12, b - 30, 24, 6, "#e0374f"); box(x, b - 18, 3, 3, "#141834"); box(x, b - 9, 3, 3, "#141834");
+      }),
+      tree: sprite(54, 69, 27, 66, (x, b) => {
+        box(x - 6, b - 9, 12, 9, "#8a5a32");
+        [[24, 8, 32], [19, 22, 46], [14, 36, 60]].forEach(([w, lo, hi]) => tri(x - w, b - lo, x, b - hi, x + w, b - lo, "#27946a"));
+        box(x - 12, b - 18, 6, 6, "#e0374f"); box(x + 6, b - 30, 6, 6, "#ffcc66"); box(x - 6, b - 42, 6, 6, "#e0374f"); box(x + 6, b - 15, 6, 6, "#8ab8ff");
+        box(x - 3, b - 66, 6, 12, "#ffcc66"); box(x - 6, b - 63, 12, 6, "#ffcc66");
+      }),
+      cane: sprite(39, 63, 21, 60, (x, b) => {
+        const pts = [];
+        for (let y = 3; y <= 39; y += 1.5) pts.push([x + 6, b - y]);
+        for (let a = 0; a <= Math.PI; a += .12) pts.push([x - 3 + Math.cos(a) * 9, b - 42 - Math.sin(a) * 9]);
+        for (let y = 42; y >= 36; y -= 1.5) pts.push([x - 12, b - y]);
+        pts.forEach(([px, py], i) => box(px - 4.5, py - 4.5, 9, 9, Math.floor(i / 6) % 2 ? "#fff" : "#e0374f"));
+      }),
+      gift: sprite(36, 39, 18, 21, (x, y) => {
+        box(x - 12, y - 6, 24, 21, "#e0374f"); box(x - 15, y - 12, 30, 9, "#ff5a70"); box(x - 3, y - 12, 6, 27, "#ffcc66");
+        box(x - 12, y - 21, 9, 9, "#ffcc66"); box(x + 3, y - 21, 9, 9, "#ffcc66"); box(x - 3, y - 15, 6, 3, "#ffcc66");
+      })
+    };
+
+    function hills(off, base, amp, col) {
+      for (let x = 0; x <= W; x += PX * 2) box(x, base + Math.sin((x + off) / 110) * amp + Math.sin((x + off) / 47) * amp * .3, PX * 2, H, col);
+    }
+    function scenery() {
+      const bands = ["#0b1130", "#101a40", "#172450", "#202f62", "#2b3c74", "#384a85"], bh = ground / bands.length;
+      bands.forEach((c, i) => {
+        box(0, i * bh, W, bh + PX, c);
+        if (i) for (let x = 0; x < W; x += PX * 2) box(x, i * bh - PX, PX, PX, c);
+      });
+      stars.forEach((s, i) => { if (calm || Math.sin(t * 2 + i) > -.6) box(s.x * W, s.y * ground, PX, PX, i % 5 ? "#dfe8ff" : "#ffe9a8"); });
+      const mx = W - 90, my = Math.max(110, ground - 270);
+      oval(mx, my, 46, 46, "#ffe9b01c"); oval(mx, my, 30, 30, "#ffedc2"); box(mx - 12, my - 9, 9, 9, "#ecd49a"); box(mx + 6, my + 6, 6, 6, "#ecd49a");
+      hills(dist * .1, ground - 80, 22, "#4c5f9e");
+      const span = 190;
+      for (let i = -1; i < W / span + 2; i++) {
+        const x = i * span - (dist * .3 % span), n = Math.floor(dist * .3 / span) + i, h = 39 + Math.abs(n * 17 % 23);
+        box(x, ground - h - 9, 63, h + 9, "#1b2450");
+        box(x + 45, ground - h - 33, 9, 18, "#141c40");
+        tri(x - 9, ground - h - 6, x + 31, ground - h - 39, x + 72, ground - h - 6, "#dfe8ff");
+        [10, 39].forEach(o => { box(x + o, ground - h + 6, 15, 15, "#ffcc66"); box(x + o + 6, ground - h + 6, 3, 15, "#1b2450"); box(x + o, ground - h + 12, 15, 3, "#1b2450"); });
+        const tx = x + 114;[[24, 8, 42], [18, 28, 60], [12, 48, 75]].forEach(([w, lo, hi]) => tri(tx - w, ground - lo, tx, ground - hi, tx + w, ground - lo, "#1a4a4c"));
+      }
+      hills(dist * .6, ground - 6, 5, "#b9c8ee");
+      box(0, ground, W, H - ground + PX, "#eef3ff");
+      box(0, ground + 39, W, H, "#d6e1fa");
+      for (let i = 0; i < W / 69 + 2; i++) { const x = i * 69 - (dist % 69); box(x, ground + 15 + (i % 2) * 12, 12, 3, "#b9c8ee"); box(x + 33, ground + 42, 6, 3, "#b9c8ee"); }
+    }
+    function dino() {
+      if (hurt && state === "run" && Math.floor(t * 12) % 2) return;
+      oval(100, ground + 3, 30 - Math.min(y / 8, 14), 4, "#22305a33");
+      const frame = state !== "run" ? 1 : y > 0 ? 2 : (Math.floor(dist / 34) % 2 ? 2 : 0);
+      put(DINO[frame], 100, ground - y);
+    }
+    function thing(o) {
+      if (o.kind !== "gift") return put(SPRITES[o.kind], o.x, ground);
+      const gy = ground - o.h + (calm ? 0 : Math.sin(t * 4 + o.x / 60) * 3);
+      oval(o.x, gy, 27, 27, "#ffcc6626");
+      put(SPRITES.gift, o.x, gy);
+    }
+    function lights() {
+      const n = Math.ceil(W / 48) + 1;
+      for (let i = 0; i < n; i++) {
+        for (let k = 0; k < 48; k += PX) box(i * 48 + k, Math.sin(k / 48 * Math.PI) * 9, PX, PX, "#8793bd");
+        const c = ["#ff6b81", "#ffcc66", "#7fe0b4", "#8ab8ff"][i % 4], x = i * 48 + 21;
+        if (calm || Math.sin(t * 3 + i * 1.7) > 0) box(x - 3, 9, 15, 18, c + "33");
+        box(x + 3, 9, 3, 3, "#8793bd"); box(x, 12, 9, 12, c); box(x, 12, 3, 3, "#fff");
+      }
+    }
+    let last = 0;
+    function frame(now) {
+      const dt = Math.min((now - last) / 1000 || 0, .033); last = now; t += dt;
+      if (state === "run") update(dt);
+      scenery(); things.forEach(thing); dino(); lights();
+      sparks.forEach(s => { s.life -= dt; s.x += s.vx * dt; s.y += s.vy * dt; s.vy += 300 * dt; g.globalAlpha = Math.max(0, s.life); box(s.x, s.y, 6, 6, s.c); });
+      g.globalAlpha = 1; sparks = sparks.filter(s => s.life > 0);
+      if (state === "won" && !calm && Math.random() < .08) {
+        const x = rand(40, W - 40), yy = rand(40, ground * .5), c = ["#ffcc66", "#ff6b81", "#7fe0b4", "#fff"][Math.floor(rand(0, 4))];
+        for (let i = 0; i < 30; i++) { const a = i / 30 * 6.283; sparks.push({ x, y: yy, vx: Math.cos(a) * 120, vy: Math.sin(a) * 120, life: 1.1, c }); }
+      }
+      flakes.forEach(f => { if (!calm) { f.y = (f.y + f.v * dt) % 1; f.x = (f.x + 1 - dt * .01) % 1; } const z = f.r > 2.2 ? 6 : 3; box(f.x * W, f.y * H, z, z, "#ffffffcc"); });
+      music();
+      requestAnimationFrame(frame);
+    }
+
+    $("go").addEventListener("click", start);
+    $("sound").addEventListener("click", e => { muted = !muted; e.target.textContent = "Music: " + (muted ? "off" : "on"); e.target.blur(); });
+    $("stage").addEventListener("pointerdown", e => { if (!e.target.closest("button, .screen")) jump(); });
+    addEventListener("keydown", e => {
+      if (e.code !== "Space" && e.code !== "ArrowUp") return;
+      if (e.target.tagName === "BUTTON") return;
+      e.preventDefault();
+      if (state === "run") jump(); else if (!e.repeat) start();
+    });
+    document.addEventListener("visibilitychange", () => { last = performance.now(); });
+
+    show(TO ? `A little gift for ${TO}` : "A little gift for you", "Help Dino run through the snowy night.\nJump over the obstacles and catch 8 presents. Each one holds a wish.", "Start running", "Tap, click or press Space to jump");
+    hud(); resize(); requestAnimationFrame(frame);
+  </script>
+</body>
+
+</html>
